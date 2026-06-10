@@ -521,6 +521,7 @@ CREATE TABLE IF NOT EXISTS wf_approval_record (
     FOREIGN KEY (approver_employee_code) REFERENCES hr_employee(employee_code)
 );
 
+
 CREATE TABLE IF NOT EXISTS doc_attachment (
     attachment_id INTEGER PRIMARY KEY AUTOINCREMENT,
     ref_type TEXT NOT NULL,
@@ -641,8 +642,12 @@ INSERT OR IGNORE INTO pm_issue(issue_code, project_name, task_code, delivery_cod
 INSERT OR IGNORE INTO pm_change_request(change_code, project_name, contract_no, requested_by_employee_code, owner_employee_code, change_type, change_title, schedule_impact_days, cost_impact_amount, revenue_impact_amount, priority, status, approval_status, change_description) VALUES
 ('CR-001', 'MES Phase 1 Implementation', 'HT-2026-001', 'E001', 'E001', 'scope', 'Add equipment data collection scope', 10, 60000, 90000, 'high', 'submitted', 'pending', 'Customer wants to add two production lines into phase 1.');
 
-INSERT OR IGNORE INTO wf_approval_record(ref_type, ref_id, approval_step, approver_employee_code, decision, comment) VALUES
-('pm_change_request', 'CR-001', 'PMO Review', 'E001', 'pending', 'Waiting for PMO cost and schedule review');
+INSERT INTO wf_approval_record(ref_type, ref_id, approval_step, approver_employee_code, decision, comment)
+SELECT 'pm_change_request', 'CR-001', 'PMO Review', 'E001', 'pending', 'Waiting for PMO cost and schedule review'
+WHERE NOT EXISTS (
+    SELECT 1 FROM wf_approval_record
+    WHERE ref_type='pm_change_request' AND ref_id='CR-001' AND approval_step='PMO Review'
+);
 
 INSERT OR IGNORE INTO doc_attachment(ref_type, ref_id, file_name, file_url, file_type, description) VALUES
 ('pm_contract', 'HT-2026-001', 'contract-HT-2026-001.pdf', '/files/HT-2026-001.pdf', 'application/pdf', 'Contract scan'),
@@ -660,6 +665,16 @@ def connect() -> sqlite3.Connection:
 def init_db(seed: bool = False) -> None:
     with connect() as conn:
         conn.executescript(SQLITE_SCHEMA)
+        conn.execute(
+            """
+            DELETE FROM wf_approval_record
+            WHERE approval_id NOT IN (
+                SELECT MIN(approval_id)
+                FROM wf_approval_record
+                GROUP BY ref_type, ref_id, approval_step
+            )
+            """
+        )
         if seed:
             demo_project = conn.execute(
                 "SELECT project_name FROM pm_project_profile WHERE project_code='P202606001'"
